@@ -1,7 +1,7 @@
 # 0A 阶段实验索引
 
 ## 概述
-使用 HC3-Chinese 语料 (20 human + 20 chatgpt 答案) 完成 7 项基准实验。
+使用 HC3-Chinese 语料 (20 human + 20 chatgpt 答案) 完成 8 项基准实验。
 
 ## 实验清单
 
@@ -14,6 +14,7 @@
 | [0A-005](0A-005-writer-fingerprint.md) | 写手指纹 | 需人工填充 author_id 元数据方可执行 |
 | [0A-006](0A-006-ai-baseline-report.md) | AI 指数基线 | **LOOCV acc=0.80, AUC=0.845, p=0.001** — 统计显著但样本量不足 |
 | [0A-007](0A-007-style-change-probe-report.md) | 风格变化探测 | real+AIGC 变化点定位最佳 (mean err=0.164)；短文本限制窗口数量 |
+| [0A-009](0A-009-reference-profiles.md) | 参考曲线档案 | Human 熵曲线 (6.47-6.76) > AIGC (6.16-6.56)；profile NN 准确率 67.5% |
 
 ## 核心发现
 

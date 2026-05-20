@@ -10,6 +10,7 @@ Usage:
     python run_experiment.py 0A-004
     python run_experiment.py 0A-006
     python run_experiment.py 0A-007
+    python run_experiment.py 0A-009
     python run_experiment.py 0A-all
 """
 
@@ -57,6 +58,10 @@ EXPERIMENTS = {
     '0A-007': {
         'description': 'Style Change Probe',
         'cmd': lambda: 'python tools/style_change_probe.py --pattern "hc3_*.md"',
+    },
+    '0A-009': {
+        'description': 'Human/AI Standard Reference Profiles',
+        'cmd': lambda: 'python tools/reference_profiles.py --pattern "hc3_*.md"',
     },
 }
 
