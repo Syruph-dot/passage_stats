@@ -245,7 +245,8 @@ def profile_distance(feature_dict, profile, curve=None):
 # ---- Plotting ----
 
 
-def plot_profiles(profile_human, profile_aigc, out_dir):
+def plot_profiles(profile_human, profile_aigc, out_dir,
+                  feats_human=None, feats_aigc=None):
     """Generate multi-panel comparison plot."""
     try:
         import matplotlib.pyplot as plt
@@ -355,26 +356,21 @@ def plot_profiles(profile_human, profile_aigc, out_dir):
     ax.legend(fontsize=9)
     ax.grid(alpha=0.3)
 
-    # 6. Summary table
+    # 6. Per-document mu-sigma scatter (one point = one document)
     ax = axes[1, 2]
-    ax.axis('off')
-    table_data = []
-    for fname in ['final_entropy', 'compression_ratio_zlib', 'punctuation_ratio',
-                  'avg_line_length', 'unique_ratio']:
-        h = profile_human['scalar_features'][fname]
-        a = profile_aigc['scalar_features'][fname]
-        table_data.append([
-            fname.replace('_', ' '),
-            f"{h['mean']:.3f} +/- {h['std']:.3f}",
-            f"{a['mean']:.3f} +/- {a['std']:.3f}",
-        ])
-    col_labels = ['Feature', 'Human', 'AIGC']
-    table = ax.table(cellText=table_data, colLabels=col_labels,
-                     loc='center', cellLoc='center', colWidths=[0.18, 0.18, 0.18])
-    table.auto_set_font_size(False)
-    table.set_fontsize(8)
-    table.scale(1, 1.4)
-    ax.set_title('Feature Comparison Table', fontsize=10)
+    for feats, label, color, marker in [
+        (feats_human or [], 'Human', '#2e86ab', 'o'),
+        (feats_aigc or [], 'AIGC', '#ca562c', 's'),
+    ]:
+        mus = [f['local_entropy_mean'] for f in feats]
+        sigmas = [f['local_entropy_std'] for f in feats]
+        ax.scatter(mus, sigmas, c=color, marker=marker, label=label,
+                   alpha=0.7, edgecolors='w', linewidth=0.5, s=40)
+    ax.set_xlabel('Local entropy mean')
+    ax.set_ylabel('Local entropy std')
+    ax.set_title('Per-document window μ-σ')
+    ax.legend(fontsize=9)
+    ax.grid(alpha=0.3)
 
     plt.tight_layout()
     out_png = os.path.join(out_dir, '0A-009-reference-profiles.png')
@@ -457,7 +453,8 @@ def main(pattern='hc3_*.md', results_dir='results', reports_dir='reports',
 
     # Generate plots
     print('\nGenerating comparison plots...')
-    plot_profiles(profile_human, profile_aigc, profiles_dir)
+    plot_profiles(profile_human, profile_aigc, profiles_dir,
+                  feats_human=feats_human, feats_aigc=feats_aigc)
 
     # ---- Print summary ----
     print('\n' + '=' * 60)

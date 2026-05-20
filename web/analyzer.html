@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文段分析器 · Human vs AIGC</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #f5f7fa; color: #1a1a2e; padding: 20px; }
+.container { max-width: 1200px; margin: 0 auto; }
+
+header { text-align: center; padding: 20px 0 10px; }
+header h1 { font-size: 1.6em; font-weight: 700; }
+header p { color: #666; font-size: 0.9em; margin-top: 4px; }
+
+/* Input panel */
+.input-panel { background: #fff; border-radius: 12px; padding: 20px; margin: 16px 0; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.drop-zone { border: 2px dashed #c0c4cc; border-radius: 10px; padding: 30px 20px; text-align: center; cursor: pointer; transition: 0.2s; position: relative; }
+.drop-zone.dragover { border-color: #2e86ab; background: #eef6fa; }
+.drop-zone p { color: #888; font-size: 0.95em; }
+.drop-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+textarea { width: 100%; min-height: 80px; border: 1px solid #d0d4dc; border-radius: 8px; padding: 10px; font-size: 0.9em; resize: vertical; margin-top: 12px; }
+textarea:focus { outline: none; border-color: #2e86ab; }
+.input-row { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.input-row button { background: #2e86ab; color: #fff; border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-size: 0.9em; }
+.input-row button:hover { background: #23708f; }
+.input-row .file-name { color: #666; font-size: 0.85em; }
+
+/* Metrics cards */
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+.card { background: #fff; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.card .label { font-size: 0.75em; color: #888; text-transform: uppercase; letter-spacing: 0.03em; }
+.card .value { font-size: 1.5em; font-weight: 700; margin: 4px 0 2px; }
+.card .sub { font-size: 0.75em; color: #888; }
+.card .sub .z-h { color: #2e86ab; }
+.card .sub .z-a { color: #ca562c; }
+
+/* Charts grid */
+.charts { display: grid; gap: 12px; margin: 16px 0; }
+.chart-row { display: grid; grid-template-columns: 1.5fr 1fr; gap: 12px; }
+.chart-box { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.chart-box h3 { font-size: 0.85em; color: #555; margin-bottom: 8px; font-weight: 600; }
+.chart-box svg { display: block; width: 100%; }
+.chart-full { grid-column: 1 / -1; }
+
+/* Verdict */
+.verdict { background: #fff; border-radius: 10px; padding: 16px 20px; margin: 16px 0; box-shadow: 0 1px 4px rgba(0,0,0,0.08); text-align: center; }
+.verdict .label { font-size: 0.85em; color: #888; }
+.verdict .result { font-size: 1.4em; font-weight: 700; margin: 6px 0 4px; }
+.verdict .detail { font-size: 0.85em; color: #666; }
+
+/* Tooltip */
+.tooltip { position: absolute; background: rgba(0,0,0,0.8); color: #fff; padding: 6px 10px; border-radius: 5px; font-size: 0.8em; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.tooltip.show { opacity: 1; }
+
+/* Loading */
+.loading { text-align: center; padding: 40px; color: #999; }
+
+@media (max-width: 700px) {
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .chart-row { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>文段分析器</h1>
+    <p>上传或粘贴文本 → 实时计算熵曲线 / 压缩比 / 文体特征 · 对比 Human vs AIGC 参考档案</p>
+  </header>
+
+  <div class="input-panel">
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept=".md,.txt">
+      <p>拖拽文件到此处，或点击选择文件 (.md / .txt)</p>
+    </div>
+    <textarea id="textInput" placeholder="或直接在此粘贴文本..."></textarea>
+    <div class="input-row">
+      <button id="analyzeBtn">分析</button>
+      <span class="file-name" id="fileName"></span>
+    </div>
+  </div>
+
+  <div class="metrics" id="metricsRow">
+    <div class="card"><div class="label">最终熵</div><div class="value" id="mFinalEntropy">-</div><div class="sub" id="mFinalEntropySub"></div></div>
+    <div class="card"><div class="label">压缩比 (gzip)</div><div class="value" id="mCompRatio">-</div><div class="sub" id="mCompRatioSub"></div></div>
+    <div class="card"><div class="label">标点率</div><div class="value" id="mPuncRatio">-</div><div class="sub" id="mPuncRatioSub"></div></div>
+    <div class="card"><div class="label">独特字符比</div><div class="value" id="mUniqueRatio">-</div><div class="sub" id="mUniqueRatioSub"></div></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-box chart-full">
+      <h3>① 熵曲线 — 滑窗局部熵 vs 参考档案 (Human / AIGC)</h3>
+      <div id="entropyChart" style="position:relative"></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box">
+        <h3>② 特征雷达 — 6 维标准化对比</h3>
+        <div id="radarChart"></div>
+      </div>
+      <div class="chart-box">
+        <h3>③ 文档 μ-σ 散点 — 上传文段在群体中的位置</h3>
+        <div id="scatterChart"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="verdict" id="verdictBox">
+    <div class="label">分类判据</div>
+    <div class="result" id="verdictResult">等待分析...</div>
+    <div class="detail" id="verdictDetail"></div>
+  </div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+// 1. Embedded Reference Profile Data (from HC3 corpus)
+// ════════════════════════════════════════════════════════════════
+
+const REF = {
+  human: {
+    scalar: {
+      final_entropy:          { mean: 7.1202, std: 0.2882 },
+      local_entropy_mean:     { mean: 7.0106, std: 0.2057 },
+      local_entropy_std:      { mean: 0.0406, std: 0.0801 },
+      compression_ratio_zlib: { mean: 0.5944, std: 0.0653 },
+      punctuation_ratio:      { mean: 0.0935, std: 0.0239 },
+      avg_line_length:        { mean: 205.77, std: 115.66 },
+      para_entropy:           { mean: 2.5865, std: 0.2137 },
+      unique_ratio:           { mean: 0.4049, std: 0.0825 },
+    },
+    curve: {
+      mean: [6.7635,6.7635,6.7635,6.7635,6.7635,6.7622,6.7608,6.7589,6.7549,6.7508,6.7454,6.7399,6.7339,6.7276,6.7217,6.7177,6.7153,6.7110,6.7068,6.7001,6.6924,6.6880,6.6823,6.6773,6.6738,6.6699,6.6665,6.6628,6.6574,6.6492,6.6380,6.6262,6.6134,6.6016,6.5919,6.5847,6.5805,6.5717,6.5627,6.5539,6.5471,6.5358,6.5246,6.5146,6.5058,6.4979,6.4902,6.4824,6.4753,6.4686],
+      std:  [0.1882,0.1882,0.1882,0.1882,0.1882,0.1882,0.1881,0.1881,0.1884,0.1885,0.1886,0.1889,0.1893,0.1897,0.1899,0.1902,0.1902,0.1904,0.1906,0.1906,0.1906,0.1908,0.1910,0.1912,0.1914,0.1915,0.1916,0.1917,0.1917,0.1916,0.1915,0.1915,0.1916,0.1918,0.1920,0.1924,0.1926,0.1925,0.1924,0.1925,0.1926,0.1927,0.1928,0.1930,0.1931,0.1933,0.1935,0.1936,0.1937,0.1938],
+      q25:  [6.6057,6.6057,6.6057,6.6057,6.6057,6.6040,6.6026,6.6004,6.5969,6.5935,6.5890,6.5840,6.5787,6.5728,6.5678,6.5643,6.5626,6.5589,6.5553,6.5490,6.5397,6.5355,6.5295,6.5246,6.5213,6.5176,6.5144,6.5108,6.5057,6.4970,6.4840,6.4715,6.4580,6.4463,6.4372,6.4302,6.4262,6.4187,6.4101,6.4015,6.3954,6.3849,6.3744,6.3644,6.3548,6.3456,6.3361,6.3272,6.3185,6.3110],
+      q75:  [6.9170,6.9170,6.9170,6.9170,6.9170,6.9158,6.9148,6.9131,6.9090,6.9043,6.8983,6.8924,6.8853,6.8784,6.8714,6.8668,6.8640,6.8594,6.8548,6.8483,6.8425,6.8380,6.8331,6.8286,6.8246,6.8208,6.8168,6.8124,6.8066,6.7989,6.7898,6.7796,6.7685,6.7571,6.7469,6.7395,6.7355,6.7262,6.7169,6.7073,6.7004,6.6893,6.6778,6.6675,6.6580,6.6496,6.6422,6.6337,6.6263,6.6196],
+    }
+  },
+  aigc: {
+    scalar: {
+      final_entropy:          { mean: 6.6332, std: 0.7241 },
+      local_entropy_mean:     { mean: 6.6051, std: 0.7760 },
+      local_entropy_std:      { mean: 0.0318, std: 0.0762 },
+      compression_ratio_zlib: { mean: 0.5675, std: 0.0446 },
+      punctuation_ratio:      { mean: 0.0828, std: 0.0228 },
+      avg_line_length:        { mean: 175.53, std: 126.34 },
+      para_entropy:           { mean: 2.3511, std: 0.2719 },
+      unique_ratio:           { mean: 0.3791, std: 0.1221 },
+    },
+    curve: {
+      mean: [6.5564,6.5564,6.5564,6.5564,6.5562,6.5534,6.5504,6.5461,6.5385,6.5310,6.5235,6.5164,6.5099,6.5034,6.4975,6.4927,6.4889,6.4840,6.4799,6.4750,6.4670,6.4584,6.4509,6.4438,6.4377,6.4323,6.4270,6.4215,6.4154,6.4085,6.4010,6.3937,6.3867,6.3796,6.3725,6.3654,6.3592,6.3522,6.3440,6.3348,6.3269,6.3173,6.3071,6.2969,6.2875,6.2787,6.2705,6.2628,6.2563,6.2511],
+      std:  [0.6430,0.6430,0.6430,0.6430,0.6430,0.6451,0.6471,0.6495,0.6526,0.6559,0.6588,0.6611,0.6628,0.6643,0.6656,0.6666,0.6671,0.6678,0.6681,0.6676,0.6667,0.6664,0.6663,0.6662,0.6661,0.6660,0.6660,0.6659,0.6659,0.6660,0.6663,0.6668,0.6674,0.6681,0.6689,0.6698,0.6709,0.6720,0.6734,0.6749,0.6760,0.6773,0.6788,0.6803,0.6817,0.6831,0.6844,0.6855,0.6864,0.6872],
+      q25:  [6.1291,6.1291,6.1291,6.1291,6.1285,6.1216,6.1139,6.1045,6.0911,6.0780,6.0658,6.0550,6.0461,6.0374,6.0300,6.0238,6.0189,6.0125,6.0069,6.0019,5.9940,5.9842,5.9748,5.9656,5.9572,5.9506,5.9446,5.9380,5.9307,5.9225,5.9140,5.9057,5.8978,5.8899,5.8820,5.8735,5.8655,5.8574,5.8477,5.8362,5.8259,5.8129,5.7992,5.7858,5.7730,5.7605,5.7485,5.7369,5.7268,5.7195],
+      q75:  [6.9580,6.9580,6.9580,6.9580,6.9580,6.9574,6.9570,6.9556,6.9533,6.9517,6.9505,6.9494,6.9482,6.9470,6.9459,6.9451,6.9443,6.9438,6.9433,6.9418,6.9379,6.9329,6.9284,6.9246,6.9217,6.9194,6.9173,6.9147,6.9116,6.9073,6.9020,6.8967,6.8912,6.8852,6.8786,6.8716,6.8655,6.8594,6.8526,6.8452,6.8397,6.8338,6.8281,6.8227,6.8177,6.8128,6.8080,6.8030,6.7984,6.7945],
+    }
+  },
+  docs: [
+    {label:"real",mu:7.0332,sigma:0.2551},{label:"real",mu:6.8936,sigma:0.0000},{label:"real",mu:7.3682,sigma:0.0000},{label:"real",mu:6.6624,sigma:0.0000},{label:"real",mu:6.9409,sigma:0.0000},{label:"real",mu:7.0956,sigma:0.0000},{label:"real",mu:7.1966,sigma:0.0000},{label:"real",mu:7.2500,sigma:0.0000},{label:"real",mu:6.5717,sigma:0.0000},{label:"real",mu:6.8813,sigma:0.0000},{label:"real",mu:7.3248,sigma:0.0407},{label:"real",mu:6.9722,sigma:0.1762},{label:"real",mu:7.0648,sigma:0.0000},{label:"real",mu:6.9644,sigma:0.0000},{label:"real",mu:6.8612,sigma:0.0650},{label:"real",mu:7.0715,sigma:0.0000},{label:"real",mu:7.0459,sigma:0.0000},{label:"real",mu:6.8425,sigma:0.2408},{label:"real",mu:6.8643,sigma:0.0000},{label:"real",mu:7.3061,sigma:0.0337},{label:"aigc",mu:6.2469,sigma:0.2168},{label:"aigc",mu:6.9154,sigma:0.0000},{label:"aigc",mu:7.1882,sigma:0.0000},{label:"aigc",mu:4.4468,sigma:0.2218},{label:"aigc",mu:7.0592,sigma:0.0000},{label:"aigc",mu:7.1608,sigma:0.0000},{label:"aigc",mu:7.0630,sigma:0.0000},{label:"aigc",mu:4.3264,sigma:0.1981},{label:"aigc",mu:7.1234,sigma:0.0000},{label:"aigc",mu:6.5723,sigma:0.0000},{label:"aigc",mu:6.8033,sigma:0.0000},{label:"aigc",mu:6.8582,sigma:0.0000},{label:"aigc",mu:6.3940,sigma:0.0000},{label:"aigc",mu:6.7499,sigma:0.0000},{label:"aigc",mu:6.8016,sigma:0.0000},{label:"aigc",mu:6.9106,sigma:0.0000},{label:"aigc",mu:6.8727,sigma:0.0000},{label:"aigc",mu:6.6730,sigma:0.0000},{label:"aigc",mu:6.9944,sigma:0.0000},{label:"aigc",mu:6.9411,sigma:0.0000},
+  ],
+};
+
+// Global min/max for radar normalization
+const RADAR_FEATS = ['final_entropy','compression_ratio_zlib','punctuation_ratio','avg_line_length','unique_ratio','para_entropy'];
+function radarGlobalMinMax() {
+  const all = [];
+  for (const grp of ['human','aigc']) {
+    for (const f of RADAR_FEATS) {
+      const s = REF[grp].scalar[f];
+      all.push(s.mean - 2*s.std);
+      all.push(s.mean + 2*s.std);
+    }
+  }
+  return { min: Math.min(...all), max: Math.max(...all) };
+}
+
+// ════════════════════════════════════════════════════════════════
+// 2. Client-side analysis functions
+// ════════════════════════════════════════════════════════════════
+
+function shannonEntropy(text) {
+  if (!text) return 0;
+  const len = text.length;
+  const freq = {};
+  for (const ch of text) freq[ch] = (freq[ch] || 0) + 1;
+  let H = 0;
+  for (const ch in freq) {
+    const p = freq[ch] / len;
+    H -= p * Math.log2(p);
+  }
+  return H;
+}
+
+function localEntropyCurve(text, windowSize=300, stride=150) {
+  const L = text.length;
+  const rows = [];
+  let start = 0, idx = 0;
+  while (start < L) {
+    const end = Math.min(start + windowSize, L);
+    const chunk = text.slice(start, end);
+    const e = shannonEntropy(chunk);
+    rows.push({ pos: (start + end) / 2 / L, entropy: e, idx });
+    if (end >= L) break;
+    start += stride;
+    idx++;
+  }
+  return rows;
+}
+
+async function compressionRatio(text) {
+  if (!text) return 1;
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(text);
+  const cs = new CompressionStream('gzip');
+  const writer = cs.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const reader = cs.readable.getReader();
+  const chunks = [];
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    chunks.push(value);
+  }
+  const compressed = chunks.reduce((acc, c) => {
+    const a = new Uint8Array(acc.length + c.length);
+    a.set(acc, 0);
+    a.set(c, acc.length);
+    return a;
+  }, new Uint8Array(0));
+  return compressed.length / bytes.length;
+}
+
+function extractScalarFeatures(text) {
+  if (!text) return null;
+  const L = text.length;
+  const words = text.split(/\s+/);
+  const lines = text.split('\n');
+  const nonEmpty = lines.filter(l => l.trim());
+  const paras = text.split(/\n\n+/).filter(p => p.trim());
+
+  const final_entropy = shannonEntropy(text);
+
+  const curve = localEntropyCurve(text, Math.min(600, L), Math.max(1, Math.min(300, L/2)));
+  const localVals = curve.map(r => r.entropy);
+  const local_entropy_mean = localVals.reduce((a,b)=>a+b,0) / localVals.length;
+  const local_entropy_std = Math.sqrt(localVals.reduce((s,v)=>s+(v-local_entropy_mean)**2,0) / localVals.length);
+
+  const deriv = [];
+  for (let i = 1; i < localVals.length; i++) deriv.push(Math.abs(localVals[i] - localVals[i-1]));
+  const derivative_energy = deriv.reduce((a,b)=>a+b,0);
+
+  const punc = [...text].filter(ch => !/[a-zA-Z0-9一-鿿]/.test(ch) && !/\s/.test(ch)).length;
+  const punctuation_ratio = punc / L;
+
+  const totalLen = nonEmpty.reduce((s,l)=>s+l.length,0);
+  const avg_line_length = nonEmpty.length ? totalLen / nonEmpty.length : 0;
+
+  const paraLens = paras.map(p => p.length);
+  const para_entropy = paraLens.length ? shannonEntropy(paraLens.join(' ')) : 0;
+
+  const unique_ratio = new Set(text).size / L;
+
+  return {
+    final_entropy, local_entropy_mean, local_entropy_std, derivative_energy,
+    punctuation_ratio, avg_line_length, para_entropy, unique_ratio, char_count: L,
+  };
+}
+
+function zScore(val, mean, std) {
+  return std > 1e-8 ? (val - mean) / std : 0;
+}
+
+function profileDistance(feats, profile) {
+  const names = ['final_entropy','local_entropy_mean','local_entropy_std','compression_ratio_zlib',
+                 'punctuation_ratio','avg_line_length','para_entropy','unique_ratio'];
+  const zs = {};
+  let totalAbs = 0, n = 0;
+  for (const f of names) {
+    if (feats[f] === undefined) continue;
+    const p = profile.scalar[f];
+    if (!p) continue;
+    const z = zScore(feats[f], p.mean, p.std);
+    zs[f+'_z'] = z;
+    totalAbs += Math.abs(z);
+    n++;
+  }
+  return { mean_abs_z: n ? totalAbs / n : Infinity, zs };
+}
+
+// ════════════════════════════════════════════════════════════════
+// 3. D3.js Chart rendering
+// ════════════════════════════════════════════════════════════════
+
+const MARGIN = { top: 20, right: 30, bottom: 35, left: 50 };
+
+function renderEntropyCurve(inputCurve, uploadId) {
+  const container = document.getElementById('entropyChart');
+  container.innerHTML = '';
+  const W = container.clientWidth || 700;
+  const H = 320;
+  const w = W - MARGIN.left - MARGIN.right;
+  const h = H - MARGIN.top - MARGIN.bottom;
+
+  const svg = d3.select(container).append('svg')
+    .attr('width', W).attr('height', H);
+
+  const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
+
+  const xScale = d3.scaleLinear().domain([0, 1]).range([0, w]);
+  const yDomain = [3, 8.5];
+  const yScale = d3.scaleLinear().domain(yDomain).range([h, 0]);
+
+  // Reference bands
+  const xGrid = d3.range(0, 1.001, 0.001);
+  for (const grp of ['human','aigc']) {
+    const c = REF[grp].curve;
+    const interpMean = d3.scaleLinear().domain(d3.range(0,1.001,1/(c.mean.length-1))).range(c.mean);
+    const interpStd  = d3.scaleLinear().domain(d3.range(0,1.001,1/(c.std.length-1))).range(c.std);
+    const interpQ25 = d3.scaleLinear().domain(d3.range(0,1.001,1/(c.q25.length-1))).range(c.q25);
+    const interpQ75 = d3.scaleLinear().domain(d3.range(0,1.001,1/(c.q75.length-1))).range(c.q75);
+
+    const color = grp === 'human' ? '#2e86ab' : '#ca562c';
+
+    // Mean line
+    g.append('path')
+      .datum(xGrid.map(x => ({x, y: interpMean(x)})))
+      .attr('fill','none').attr('stroke', color).attr('stroke-width', 1.5)
+      .attr('stroke-dasharray', grp==='human'?'':'4,3')
+      .attr('d', d3.line().x(d=>xScale(d.x)).y(d=>yScale(d.y)));
+
+    // Q25-Q75 band
+    g.append('path')
+      .datum(xGrid.map(x => ({x, y0: interpQ25(x), y1: interpQ75(x)})))
+      .attr('fill', color).attr('opacity', 0.1)
+      .attr('d', d3.area().x(d=>xScale(d.x)).y0(d=>yScale(d.y0)).y1(d=>yScale(d.y1)));
+
+    // Label at right end
+    g.append('text')
+      .attr('x', w + 2).attr('y', yScale(interpMean(1)))
+      .attr('fill', color).attr('font-size', 11).attr('dy', '0.32em')
+      .text(grp==='human' ? 'Human' : 'AIGC');
+  }
+
+  // Input curve
+  if (inputCurve && inputCurve.length > 1) {
+    const line = d3.line()
+      .x(d => xScale(d.pos))
+      .y(d => yScale(d.entropy))
+      .curve(d3.curveMonotoneX);
+
+    g.append('path')
+      .datum(inputCurve)
+      .attr('fill','none').attr('stroke','#111').attr('stroke-width', 2.5)
+      .attr('d', line);
+
+    // Dots
+    g.selectAll('.dot').data(inputCurve).enter().append('circle')
+      .attr('cx', d => xScale(d.pos)).attr('cy', d => yScale(d.entropy))
+      .attr('r', 3).attr('fill', '#111').attr('opacity', 0.7);
+
+    // Tooltip on hover
+    const tip = document.getElementById('tooltip');
+    const dots = g.selectAll('.dot-hover').data(inputCurve).enter().append('circle')
+      .attr('cx', d => xScale(d.pos)).attr('cy', d => yScale(d.entropy))
+      .attr('r', 8).attr('fill', 'transparent').attr('stroke', 'none')
+      .on('mouseover', (ev, d) => {
+        tip.textContent = `pos=${d.pos.toFixed(3)}  H=${d.entropy.toFixed(3)}`;
+        tip.classList.add('show');
+      })
+      .on('mousemove', ev => {
+        const r = container.getBoundingClientRect();
+        tip.style.left = (ev.clientX - r.left + 12) + 'px';
+        tip.style.top = (ev.clientY - r.top - 28) + 'px';
+      })
+      .on('mouseout', () => tip.classList.remove('show'));
+  }
+
+  // Axes
+  const xAxis = d3.axisBottom(xScale).ticks(8);
+  const yAxis = d3.axisLeft(yScale);
+  g.append('g').attr('transform', `translate(0,${h})`).call(xAxis).selectAll('text').attr('font-size','10');
+  g.append('g').call(yAxis).selectAll('text').attr('font-size','10');
+  g.append('text').attr('x', w/2).attr('y', h+26).attr('text-anchor','middle').attr('font-size','11').attr('fill','#666').text('Normalized text position');
+  g.append('text').attr('x', -h/2).attr('y', -36).attr('text-anchor','middle').attr('transform','rotate(-90)').attr('font-size','11').attr('fill','#666').text('Local entropy (bits)');
+
+}
+
+function renderRadar(feats) {
+  const container = document.getElementById('radarChart');
+  container.innerHTML = '';
+  const W = container.clientWidth || 340;
+  const H = 300;
+  const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.35;
+
+  const svg = d3.select(container).append('svg').attr('width', W).attr('height', H);
+  const g = svg.append('g').attr('transform', `translate(${cx},${cy})`);
+
+  // Compute normalized values
+  const allVals = {};
+  for (const grp of ['human','aigc']) {
+    for (const f of RADAR_FEATS) {
+      const s = REF[grp].scalar[f];
+      if (!allVals[f]) allVals[f] = [];
+      allVals[f].push(s.mean - 2*s.std, s.mean + 2*s.std);
+    }
+  }
+  if (feats) {
+    for (const f of RADAR_FEATS) {
+      if (feats[f] !== undefined) allVals[f].push(feats[f]);
+    }
+  }
+  const gmin = {}, gmax = {};
+  for (const f of RADAR_FEATS) {
+    gmin[f] = Math.min(...allVals[f]);
+    gmax[f] = Math.max(...allVals[f]);
+  }
+
+  function norm(val, f) { return (val - gmin[f]) / Math.max(gmax[f] - gmin[f], 1e-8); }
+
+  const nFeats = RADAR_FEATS.length;
+  const angle = d3.scaleLinear().domain([0, nFeats]).range([0, 2*Math.PI]);
+  const rScale = d3.scaleLinear().domain([0, 1]).range([0, R]);
+
+  // Grid rings
+  for (let lv = 0.25; lv <= 1; lv += 0.25) {
+    g.append('circle').attr('r', rScale(lv)).attr('fill','none').attr('stroke','#ddd').attr('stroke-width',0.5);
+    g.append('text').attr('x', 3).attr('y', -rScale(lv)).attr('font-size','8').attr('fill','#bbb').text(lv.toFixed(2));
+  }
+
+  // Axes
+  for (let i = 0; i < nFeats; i++) {
+    const a = angle(i) - Math.PI/2;
+    const x = rScale(1) * Math.cos(a);
+    const y = rScale(1) * Math.sin(a);
+    g.append('line').attr('x1',0).attr('y1',0).attr('x2',x).attr('y2',y).attr('stroke','#ddd').attr('stroke-width',0.5);
+    const lx = rScale(1.08) * Math.cos(a);
+    const ly = rScale(1.08) * Math.sin(a);
+    g.append('text').attr('x', lx).attr('y', ly).attr('text-anchor','middle').attr('dominant-baseline','middle')
+      .attr('font-size','8').attr('fill','#555').text(RADAR_FEATS[i].replace(/_/g,' '));
+  }
+
+  function radarPath(ref, key) {
+    const pts = [];
+    for (let i = 0; i < nFeats; i++) {
+      const f = RADAR_FEATS[i];
+      const val = key === 'input' ? ref[f] : ref[key][f].mean;
+      const v = norm(val, f);
+      const a = angle(i) - Math.PI/2;
+      pts.push([rScale(v) * Math.cos(a), rScale(v) * Math.sin(a)]);
+    }
+    const first = pts[0];
+    return pts.map((p, i) => `${i===0?'M':'L'}${p[0]},${p[1]}`).join(' ') + 'Z';
+  }
+
+  // Human reference
+  g.append('path').attr('d', radarPath(REF.human, 'scalar')).attr('fill','#2e86ab').attr('opacity',0.15).attr('stroke','#2e86ab').attr('stroke-width',1.5).attr('stroke-dasharray','3,2');
+
+  // AIGC reference
+  g.append('path').attr('d', radarPath(REF.aigc, 'scalar')).attr('fill','#ca562c').attr('opacity',0.15).attr('stroke','#ca562c').attr('stroke-width',1.5).attr('stroke-dasharray','3,2');
+
+  // Input
+  if (feats) {
+    g.append('path').attr('d', radarPath(feats, 'input')).attr('fill','none').attr('stroke','#111').attr('stroke-width',2);
+    const pts = [];
+    for (let i = 0; i < nFeats; i++) {
+      const f = RADAR_FEATS[i];
+      const val = feats[f];
+      if (val === undefined) continue;
+      const v = norm(val, f);
+      const a = angle(i) - Math.PI/2;
+      pts.push([rScale(v) * Math.cos(a), rScale(v) * Math.sin(a)]);
+    }
+    pts.forEach(p => g.append('circle').attr('cx', p[0]).attr('cy', p[1]).attr('r', 4).attr('fill', '#111'));
+  }
+
+  // Legend
+  const leg = svg.append('g').attr('transform', `translate(10, ${H-50})`);
+  for (const [i,item] of [['Human','#2e86ab'],['AIGC','#ca562c'],['上传','#111']].entries()) {
+    leg.append('rect').attr('x', i*90).attr('y', 0).attr('width',10).attr('height',10).attr('fill', item[1]).attr('opacity', 0.7);
+    leg.append('text').attr('x', i*90+14).attr('y', 9).attr('font-size','10').attr('fill','#555').text(item[0]);
+  }
+}
+
+function renderScatter(feats) {
+  const container = document.getElementById('scatterChart');
+  container.innerHTML = '';
+  const W = container.clientWidth || 340;
+  const H = 300;
+  const w = W - MARGIN.left - MARGIN.right;
+  const h = H - MARGIN.top - MARGIN.bottom;
+
+  const svg = d3.select(container).append('svg').attr('width', W).attr('height', H);
+  const g = svg.append('g').attr('transform', `translate(${MARGIN.left},${MARGIN.top})`);
+
+  const xDom = [3.5, 8];
+  const yDom = [-0.02, 0.35];
+  const xS = d3.scaleLinear().domain(xDom).range([0, w]);
+  const yS = d3.scaleLinear().domain(yDom).range([h, 0]);
+
+  // Background docs
+  g.selectAll('.bg').data(REF.docs).enter().append('circle')
+    .attr('cx', d => xS(d.mu)).attr('cy', d => yS(d.sigma))
+    .attr('r', 4).attr('fill', d => d.label==='real'?'#2e86ab':'#ca562c')
+    .attr('opacity', 0.4);
+
+  // Upload
+  if (feats) {
+    const x = xS(feats.local_entropy_mean);
+    const y = yS(feats.local_entropy_std);
+    g.append('circle').attr('cx', x).attr('cy', y)
+      .attr('r', 10).attr('fill', 'none').attr('stroke', '#111').attr('stroke-width', 2.5);
+    g.append('circle').attr('cx', x).attr('cy', y)
+      .attr('r', 5).attr('fill', '#111');
+    g.append('text').attr('x', x+12).attr('y', y-8).attr('font-size','10').attr('fill','#333').text('上传');
+  }
+
+  // Axes
+  g.append('g').attr('transform', `translate(0,${h})`).call(d3.axisBottom(xS).ticks(5)).selectAll('text').attr('font-size','9');
+  g.append('g').call(d3.axisLeft(yS).ticks(5)).selectAll('text').attr('font-size','9');
+  g.append('text').attr('x', w/2).attr('y', h+24).attr('text-anchor','middle').attr('font-size','10').attr('fill','#666').text('Local entropy mean');
+  g.append('text').attr('x', -h/2).attr('y', -36).attr('text-anchor','middle').attr('transform','rotate(-90)').attr('font-size','10').attr('fill','#666').text('Local entropy std');
+
+  // Legend
+  const leg = svg.append('g').attr('transform', `translate(${MARGIN.left+10}, ${H-40})`);
+  for (const [i,item] of [['Human','#2e86ab'],['AIGC','#ca562c']].entries()) {
+    leg.append('circle').attr('cx', i*80+5).attr('cy', 5).attr('r', 4).attr('fill', item[1]).attr('opacity',0.6);
+    leg.append('text').attr('x', i*80+13).attr('y', 9).attr('font-size','9').attr('fill','#555').text(item[0]);
+  }
+}
+
+function updateMetrics(feats, distH, distA) {
+  const cards = [
+    { id:'mFinalEntropy', val: feats.final_entropy.toFixed(3), sub: () => `z(H)=${distH.zs.final_entropy_z.toFixed(2)}  z(A)=${distA.zs.final_entropy_z.toFixed(2)}` },
+    { id:'mCompRatio', val: feats.compression_ratio_zlib !== undefined ? feats.compression_ratio_zlib.toFixed(3) : 'N/A',
+      sub: () => feats.compression_ratio_zlib ? `z(H)=${distH.zs.compression_ratio_zlib_z.toFixed(2)}  z(A)=${distA.zs.compression_ratio_zlib_z.toFixed(2)}` : '' },
+    { id:'mPuncRatio', val: feats.punctuation_ratio.toFixed(3), sub: () => `z(H)=${distH.zs.punctuation_ratio_z.toFixed(2)}  z(A)=${distA.zs.punctuation_ratio_z.toFixed(2)}` },
+    { id:'mUniqueRatio', val: feats.unique_ratio.toFixed(3), sub: () => `z(H)=${distH.zs.unique_ratio_z.toFixed(2)}  z(A)=${distA.zs.unique_ratio_z.toFixed(2)}` },
+  ];
+  for (const c of cards) {
+    document.getElementById(c.id).textContent = c.val;
+    document.getElementById(c.id+'Sub').innerHTML = c.sub();
+  }
+}
+
+function updateVerdict(feats, distH, distA) {
+  const closer = distH.mean_abs_z < distA.mean_abs_z ? 'human' : 'aigc';
+  const ratio = distA.mean_abs_z / Math.max(distH.mean_abs_z, 1e-8);
+  const verdict = document.getElementById('verdictResult');
+  const detail = document.getElementById('verdictDetail');
+  if (closer === 'human') {
+    verdict.textContent = '更接近人类写作风格 ';
+    verdict.style.color = '#2e86ab';
+  } else {
+    verdict.textContent = '更接近 AIGC 写作风格 ';
+    verdict.style.color = '#ca562c';
+  }
+  detail.textContent = `距 Human 平均 z=${distH.mean_abs_z.toFixed(3)} · 距 AIGC 平均 z=${distA.mean_abs_z.toFixed(3)} · 比值=${ratio.toFixed(3)}`;
+}
+
+// ════════════════════════════════════════════════════════════════
+// 4. Main analysis pipeline
+// ════════════════════════════════════════════════════════════════
+
+async function analyze(text) {
+  if (!text || !text.trim()) return;
+
+  // Scalar features (sync)
+  const feats = extractScalarFeatures(text);
+  if (!feats) return;
+
+  // Compression (async)
+  feats.compression_ratio_zlib = await compressionRatio(text);
+  // Recompute distances with compression
+  const distH = profileDistance(feats, REF.human);
+  const distA = profileDistance(feats, REF.aigc);
+
+  // Entropy curve
+  const curve = localEntropyCurve(text);
+
+  // Render
+  renderEntropyCurve(curve);
+  renderRadar(feats);
+  renderScatter(feats);
+  updateMetrics(feats, distH, distA);
+  updateVerdict(feats, distH, distA);
+}
+
+// ════════════════════════════════════════════════════════════════
+// 5. Input handling
+// ════════════════════════════════════════════════════════════════
+
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const textInput = document.getElementById('textInput');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const fileName = document.getElementById('fileName');
+let loadedFileText = null;
+
+// Drag & drop
+dropZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+
+// File picker
+fileInput.addEventListener('change', e => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+});
+
+function loadFile(file) {
+  fileName.textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = e => {
+    loadedFileText = e.target.result;
+    textInput.value = loadedFileText.slice(0, 500) + '...';
+    analyze(loadedFileText);
+  };
+  reader.readAsText(file);
+}
+
+// Analyze button: use textarea content
+analyzeBtn.addEventListener('click', () => {
+  const txt = textInput.value.trim();
+  if (txt) analyze(txt);
+});
+
+// Allow Enter to trigger from textarea
+textInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.ctrlKey) analyze(textInput.value);
+});
+</script>
+</body>
+</html>
