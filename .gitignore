@@ -1,2 +1,5 @@
 *.png
 *.csv
+mix_*.md
+hc3_*.md
+data/HC3-Chinese-all.jsonl
