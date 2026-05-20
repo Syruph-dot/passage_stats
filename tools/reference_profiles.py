@@ -575,7 +575,7 @@ else:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Human/AI Standard Reference Profiles')
-    parser.add_argument('--pattern', '-p', default='hc3_*.md')
+    parser.add_argument('--pattern', '-p', default='data/hc3_*.md')
     parser.add_argument('--results', default='results')
     parser.add_argument('--reports', default='reports')
     parser.add_argument('--profiles-dir', default='reference_profiles')

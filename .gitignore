@@ -1,5 +1,7 @@
 *.png
 *.csv
 mix_*.md
-hc3_*.md
+data/hc3_*.md
 data/HC3-Chinese-all.jsonl
+data/mix_*.md
+data/0A-007-synthetic-mixed/

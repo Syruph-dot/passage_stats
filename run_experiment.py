@@ -34,12 +34,12 @@ def run(cmd, label):
 EXPERIMENTS = {
     '0A-001': {
         'description': 'Data & Encoding Audit',
-        'cmd': lambda: 'python tools/audit_corpus.py --pattern "hc3_*.md"',
+        'cmd': lambda: 'python tools/audit_corpus.py --pattern "data/hc3_*.md"',
     },
     '0A-002': {
         'description': 'Local Window & Multiscale Entropy',
         'cmd': lambda: (
-            'python tools/local_entropy.py --mode local --window-size 600 --stride 300 && '
+            'python tools/local_entropy.py --mode local --window-size 300 --stride 150 && '
             'python tools/local_entropy.py --mode multiscale --window-sizes 300 600 1200'
         ),
     },
@@ -49,19 +49,19 @@ EXPERIMENTS = {
     },
     '0A-004': {
         'description': 'Compression Baselines',
-        'cmd': lambda: 'python tools/compression_baselines.py --pattern "hc3_*.md"',
+        'cmd': lambda: 'python tools/compression_baselines.py --pattern "data/hc3_*.md"',
     },
     '0A-006': {
         'description': 'AI Index Minimal Baseline',
-        'cmd': lambda: 'python tools/ai_baseline.py --pattern "hc3_*.md"',
+        'cmd': lambda: 'python tools/ai_baseline.py --pattern "data/hc3_*.md"',
     },
     '0A-007': {
         'description': 'Style Change Probe',
-        'cmd': lambda: 'python tools/style_change_probe.py --pattern "hc3_*.md"',
+        'cmd': lambda: 'python tools/style_change_probe.py --pattern "data/hc3_*.md"',
     },
     '0A-009': {
         'description': 'Human/AI Standard Reference Profiles',
-        'cmd': lambda: 'python tools/reference_profiles.py --pattern "hc3_*.md"',
+        'cmd': lambda: 'python tools/reference_profiles.py --pattern "data/hc3_*.md"',
     },
 }
 

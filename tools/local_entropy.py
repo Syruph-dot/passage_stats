@@ -233,7 +233,7 @@ def main(pattern='test_doc_*.md', mode='local',
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Local window / multiscale entropy')
-    parser.add_argument('--pattern', '-p', default='test_doc_*.md')
+    parser.add_argument('--pattern', '-p', default='data/hc3_*.md')
     parser.add_argument('--mode', '-m', default='local',
                         choices=['cumulative', 'local', 'multiscale'])
     parser.add_argument('--window-size', '-w', type=int, default=600)

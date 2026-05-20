@@ -139,7 +139,7 @@ def main(pattern='test_doc_*.md', results_dir='results', reports_dir='reports'):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Compression baselines')
-    parser.add_argument('--pattern', '-p', default='test_doc_*.md')
+    parser.add_argument('--pattern', '-p', default='data/hc3_*.md')
     parser.add_argument('--results', default='results')
     parser.add_argument('--reports', default='reports')
     args = parser.parse_args()

@@ -94,7 +94,7 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description='Build HC3 corpus')
     parser.add_argument('--input', default='data/HC3-Chinese-all.jsonl')
-    parser.add_argument('--output', default='.')
+    parser.add_argument('--output', default='data')
     parser.add_argument('--n', type=int, default=20, help='Number per label')
     parser.add_argument('--min-chars', type=int, default=300)
     parser.add_argument('--max-chars', type=int, default=5000)

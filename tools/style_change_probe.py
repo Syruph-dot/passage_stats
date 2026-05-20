@@ -336,7 +336,7 @@ def main(pattern='test_doc_*.md',
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Style change probe')
-    parser.add_argument('--pattern', '-p', default='test_doc_*.md')
+    parser.add_argument('--pattern', '-p', default='data/hc3_*.md')
     parser.add_argument('--data', default='data')
     parser.add_argument('--results', default='results')
     parser.add_argument('--reports', default='reports')
